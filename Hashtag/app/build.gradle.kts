@@ -7,18 +7,19 @@ plugins {
 android {
     namespace = "com.atmaca.hashtag"
     compileSdk = 35
-
     defaultConfig {
         applicationId = "com.atmaca.hashtag"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+        buildConfigField("String", "HASHTAG_API_BASE_URL", "\"\")
     }
-
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
-
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.activity:activity-compose:1.10.1")
