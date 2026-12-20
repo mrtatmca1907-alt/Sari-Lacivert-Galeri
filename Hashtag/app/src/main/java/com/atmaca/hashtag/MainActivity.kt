@@ -167,6 +167,6 @@ private fun MainActivity.downloadMedia(item: MediaItem) {
         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
             "Hashtag_${System.currentTimeMillis()}.$extension")
-    val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+    val manager = getSystemService(DownloadManager::class.java) ?: return
     manager.enqueue(request)
 }
