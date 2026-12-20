@@ -26,11 +26,17 @@ import java.net.URL
 import java.net.URLEncoder
 
 private data class MediaItem(val type: String, val caption: String, val permalink: String)
+private class SearchException(message: String) : Exception(message)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HashtagApp { link -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } } }
+        setContent { HashtagApp { link ->
+            val uri = Uri.parse(link)
+            if (uri.scheme == "https" && (uri.host == "instagram.com" || uri.host == "www.instagram.com")) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+        } }
     }
 }
 
@@ -56,8 +62,8 @@ private fun HashtagApp(openLink: (String) -> Unit) {
                     if (!clean.matches(Regex("[A-Za-z0-9_.]{1,100}"))) {
                         message = "Geçerli bir hashtag gir."
                         results = emptyList()
-                    } else if (BuildConfig.HASHTAG_API_BASE_URL.isBlank()) {
-                        message = "Arama servisi henüz bağlanmadı. Gerçek Instagram sonuçları için yetkili API sunucusu yapılandırılmalı."
+                    } else if (!BuildConfig.HASHTAG_API_BASE_URL.startsWith("https://")) {
+                        message = "Güvenli arama servisi henüz yapılandırılmadı."
                         results = emptyList()
                     } else {
                         loading = true
@@ -66,8 +72,10 @@ private fun HashtagApp(openLink: (String) -> Unit) {
                             try {
                                 results = withContext(Dispatchers.IO) { searchHashtag(clean) }
                                 message = if (results.isEmpty()) "#$clean için sonuç bulunamadı." else "${results.size} içerik bulundu."
-                            } catch (e: Exception) {
-                                message = "Arama başarısız: ${e.message ?: "Sunucuya ulaşılamadı"}"
+                            } catch (e: SearchException) {
+                                message = e.message ?: "Arama tamamlanamadı."
+                            } catch (_: Exception) {
+                                message = "Sunucuya güvenli bağlantı kurulamadı. Daha sonra tekrar dene."
                             } finally { loading = false }
                         }
                     }
@@ -90,7 +98,7 @@ private fun HashtagApp(openLink: (String) -> Unit) {
                     }
                 }
                 Text("Fotoğraf • Video • Reels", fontWeight = FontWeight.SemiBold, color = Color(0xFF51436D))
-                Text("Yalnızca herkese açık ve erişim izni bulunan içerikler.", color = Color.Gray, fontSize = 12.sp)
+                Text("Yalnızca herkese açık ve API üzerinden erişim izni bulunan içerikler.", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }
@@ -98,24 +106,34 @@ private fun HashtagApp(openLink: (String) -> Unit) {
 
 private fun searchHashtag(tag: String): List<MediaItem> {
     val base = BuildConfig.HASHTAG_API_BASE_URL.trimEnd('/')
+    val baseUri = Uri.parse(base)
+    if (baseUri.scheme != "https" || baseUri.host.isNullOrBlank()) throw SearchException("Güvenli API adresi geçersiz.")
     val encoded = URLEncoder.encode(tag, "UTF-8")
     val connection = (URL("$base/v1/hashtag?tag=$encoded").openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
-        connectTimeout = 15000
-        readTimeout = 20000
+        connectTimeout = 12000
+        readTimeout = 15000
+        instanceFollowRedirects = false
         setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "Hashtag-Android/1.2")
     }
     try {
         val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val body = stream.bufferedReader().use { it.readText() }
-        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        if (code == 429) throw SearchException("Arama sınırına ulaşıldı. Bekleyip daha sonra tekrar dene.")
+        if (code == 401 || code == 403) throw SearchException("API erişimi yetkili değil. Sunucu ayarları kontrol edilmeli.")
+        if (code !in 200..299) throw SearchException("Arama servisi geçici olarak yanıt vermiyor (HTTP $code).")
+        val body = connection.inputStream.use { input ->
+            val bytes = input.readNBytes(2 * 1024 * 1024 + 1)
+            if (bytes.size > 2 * 1024 * 1024) throw SearchException("Sunucu yanıtı beklenenden büyük.")
+            bytes.toString(Charsets.UTF_8)
+        }
         val array = JSONObject(body).optJSONArray("items") ?: return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
+        return (0 until minOf(array.length(), 100)).mapNotNull { index ->
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
             val permalink = obj.optString("permalink")
-            if (permalink.isBlank()) return@mapNotNull null
-            MediaItem(obj.optString("media_type", "İçerik"), obj.optString("caption"), permalink)
+            val uri = Uri.parse(permalink)
+            if (uri.scheme != "https" || (uri.host != "instagram.com" && uri.host != "www.instagram.com")) return@mapNotNull null
+            MediaItem(obj.optString("media_type", "İçerik").take(20), obj.optString("caption").take(500), permalink)
         }
     } finally { connection.disconnect() }
 }
