@@ -1,18 +1,25 @@
 # Hashtag
 
-Bağımsız Android uygulaması. Sarı Lacivert Galeri projesinin mevcut dosyalarına dokunmadan `Hashtag/` alt klasöründe tutulur.
+Bağımsız Android uygulaması; mevcut Sarı-Lacivert Galeri uygulamasından ayrı tutulur.
 
-## Amaç
+## İstemci
+- Kullanıcının girdiği hashtag aranır; sabit etiket yoktur.
+- Girdi doğrulanır, yapılandırılmış API sunucusuna istek gönderilir.
+- Sonuçlar içerik türü, açıklama ve Instagram bağlantısıyla listelenir.
+- Servis yapılandırılmamışsa uygulama bunu açıkça bildirir; sahte sonuç göstermez.
+- Yalnızca herkese açık ve erişim izni bulunan içerikler hedeflenir.
 
-Kullanıcının girdiği hashtag'e göre Instagram'da erişilebilen herkese açık fotoğraf, video ve Reels içeriklerini bulma ve indirme.
+## API sözleşmesi
+Şimdilik `HASHTAG_API_BASE_URL` boş bırakılmıştır. Yetkili sunucu adresi Android Gradle yapılandırmasına eklenmeden canlı arama yapılmaz.
 
-## Uygulama davranışı
+İstek: `GET {baseUrl}/v1/hashtag?tag=tatil`
 
-- Tek hashtag giriş alanı.
-- Kullanıcının girdiği hashtag arama için kullanılır; sabit hashtag yoktur.
-- Sonuçlar fotoğraf, video ve Reels türlerini ayırt eder.
-- İçerikler yalnızca Instagram'ın izin verdiği erişim ve API sınırları içinde alınır. Özel hesaplara veya erişim engellerine yönelik atlatma yapılmaz.
+Yanıt:
+```json
+{"items":[{"media_type":"IMAGE","caption":"Açıklama","media_url":"https://...","permalink":"https://www.instagram.com/p/..."}]}
+```
 
-## Durum
+Sunucu Instagram'ın yetkili erişim yöntemini kullanmalıdır. Token'lar APK içine gömülmemelidir. Bu depo API sunucusu veya Instagram erişim token'ı içermez.
 
-Proje başlangıç kaydıdır. Android kaynak kodu ve derlenmiş APK henüz eklenmemiştir.
+## Derleme
+GitHub Actions debug APK üretip `Hashtag-debug-APK` artifact'ı olarak yükler.
