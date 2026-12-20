@@ -14,7 +14,14 @@ android {
         versionCode = 3
         versionName = "1.2"
         val apiBaseUrl = providers.gradleProperty("hashtagApiBaseUrl").orElse("")
-        buildConfigField("String", "HASHTAG_API_BASE_URL", "\"${apiBaseUrl.get()}\"")
+        buildConfigField("String", "HASHTAG_API_BASE_URL", "\"\u0024{apiBaseUrl.get()}\"")
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
     }
     buildFeatures { compose = true; buildConfig = true }
 }
