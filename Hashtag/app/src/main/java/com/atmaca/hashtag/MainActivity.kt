@@ -1,8 +1,10 @@
 package com.atmaca.hashtag
 
+import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -25,23 +27,23 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-private data class MediaItem(val type: String, val caption: String, val permalink: String)
+private data class MediaItem(val type: String, val caption: String, val permalink: String, val mediaUrl: String)
 private class SearchException(message: String) : Exception(message)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { HashtagApp { link ->
+        setContent { HashtagApp(onOpenLink = { link ->
             val uri = Uri.parse(link)
             if (uri.scheme == "https" && (uri.host == "instagram.com" || uri.host == "www.instagram.com")) {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             }
-        } }
+        }, onDownload = { media -> downloadMedia(media) }) }
     }
 }
 
 @Composable
-private fun HashtagApp(openLink: (String) -> Unit) {
+private fun HashtagApp(onOpenLink: (String) -> Unit, onDownload: (MediaItem) -> Unit) {
     var hashtag by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Bir hashtag yazıp aramayı başlat.") }
     var results by remember { mutableStateOf(emptyList<MediaItem>()) }
@@ -91,8 +93,14 @@ private fun HashtagApp(openLink: (String) -> Unit) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(item.type, fontWeight = FontWeight.Bold, color = Color(0xFF51436D))
                                 if (item.caption.isNotBlank()) Text(item.caption, maxLines = 3)
-                                Text("Instagram'da aç", color = Color(0xFF6750A4),
-                                    modifier = Modifier.clickable { openLink(item.permalink) }.padding(top = 8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    Text("Instagram'da aç", color = Color(0xFF6750A4),
+                                        modifier = Modifier.clickable { onOpenLink(item.permalink) }.padding(top = 8.dp))
+                                    if (item.mediaUrl.isNotBlank()) {
+                                        Text("İndir", color = Color(0xFF6750A4), fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable { onDownload(item) }.padding(top = 8.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -141,7 +149,24 @@ private fun searchHashtag(tag: String): List<MediaItem> {
             val permalink = obj.optString("permalink")
             val uri = Uri.parse(permalink)
             if (uri.scheme != "https" || (uri.host != "instagram.com" && uri.host != "www.instagram.com")) return@mapNotNull null
-            MediaItem(obj.optString("media_type", "İçerik").take(20), obj.optString("caption").take(500), permalink)
+            MediaItem(obj.optString("media_type", "İçerik").take(20), obj.optString("caption").take(500), permalink, obj.optString("media_url"))
         }
     } finally { connection.disconnect() }
+}
+
+private fun MainActivity.downloadMedia(item: MediaItem) {
+    val uri = Uri.parse(item.mediaUrl)
+    val host = uri.host?.lowercase().orEmpty()
+    val allowedHost = host == "fbcdn.net" || host.endsWith(".fbcdn.net") ||
+        host == "cdninstagram.com" || host.endsWith(".cdninstagram.com")
+    if (uri.scheme != "https" || !allowedHost) return
+    val extension = if (item.type.equals("VIDEO", true)) "mp4" else "jpg"
+    val request = DownloadManager.Request(uri)
+        .setTitle("Hashtag içerik indiriliyor")
+        .setDescription("İçerik İndirilenler klasörüne kaydediliyor")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+            "Hashtag_${System.currentTimeMillis()}.$extension")
+    val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+    manager.enqueue(request)
 }
