@@ -17,8 +17,10 @@ function json(res, status, body) {
 async function graphGet(path, params = {}) {
   const url = new URL(`https://graph.facebook.com/${graphVersion}/${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  url.searchParams.set("access_token", accessToken);
-  const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(12000)
+  });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = payload?.error || {};
@@ -30,8 +32,26 @@ async function graphGet(path, params = {}) {
   return payload;
 }
 
+const rateBuckets = new Map();
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+
+  const now = Date.now();
+  const clientKey = req.socket.remoteAddress || "unknown";
+  const bucket = rateBuckets.get(clientKey) || { start: now, count: 0 };
+  if (now - bucket.start >= 60_000) {
+    bucket.start = now;
+    bucket.count = 0;
+  }
+  bucket.count += 1;
+  rateBuckets.set(clientKey, bucket);
+  if (rateBuckets.size > 5000) {
+    for (const [key, value] of rateBuckets) if (now - value.start > 120_000) rateBuckets.delete(key);
+  }
+  if (bucket.count > 20) {
+    res.setHeader("retry-after", "60");
+    return json(res, 429, { error: "client_rate_limited" });
+  }
 
   if (req.method !== "GET" || url.pathname !== "/v1/hashtag") {
     return json(res, 404, { error: "not_found" });
