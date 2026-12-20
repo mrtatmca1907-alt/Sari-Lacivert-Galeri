@@ -123,9 +123,17 @@ private fun searchHashtag(tag: String): List<MediaItem> {
         if (code == 401 || code == 403) throw SearchException("API erişimi yetkili değil. Sunucu ayarları kontrol edilmeli.")
         if (code !in 200..299) throw SearchException("Arama servisi geçici olarak yanıt vermiyor (HTTP $code).")
         val body = connection.inputStream.use { input ->
-            val bytes = input.readNBytes(2 * 1024 * 1024 + 1)
-            if (bytes.size > 2 * 1024 * 1024) throw SearchException("Sunucu yanıtı beklenenden büyük.")
-            bytes.toString(Charsets.UTF_8)
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                if (total > 2 * 1024 * 1024) throw SearchException("Sunucu yanıtı beklenenden büyük.")
+                output.write(buffer, 0, count)
+            }
+            output.toString("UTF-8")
         }
         val array = JSONObject(body).optJSONArray("items") ?: return emptyList()
         return (0 until minOf(array.length(), 100)).mapNotNull { index ->
